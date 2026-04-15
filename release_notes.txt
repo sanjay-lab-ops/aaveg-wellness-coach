@@ -1,0 +1,9 @@
+AAVEG Wellness Coach - Latest Update
+
+What's new:
+- Luxury dark dashboard with gold accents
+- InBody scan: take photo of InBody sheet → AI fills all fields
+- Before/After progress photo wall per member
+- Auth: coach and member tabs strictly separated
+- Member portal: attendance, body stats, membership sections
+- Clear All Data option in Coach Profile

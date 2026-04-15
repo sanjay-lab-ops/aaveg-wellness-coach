@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "474430855043",
+    "project_id": "vinod-wellness-coach",
+    "storage_bucket": "vinod-wellness-coach.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:474430855043:android:036cc3697dfb775e6f08b6",
+        "android_client_info": {
+          "package_name": "com.aaveg.app"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyCO-_RIwsPhgVczDkC7q7VISE-Za_R8468"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
