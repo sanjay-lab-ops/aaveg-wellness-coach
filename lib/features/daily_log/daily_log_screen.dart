@@ -600,41 +600,138 @@ class _SummaryTab extends StatefulWidget {
   State<_SummaryTab> createState() => _SummaryTabState();
 }
 
+// One month's aggregated data
+class _MonthData {
+  final String key;       // 'yyyy-MM'
+  final String label;     // 'Jan 2025'
+  final int foodCal;
+  final int burnedCal;
+  final int sessions;
+  final int loggedDays;
+  _MonthData({required this.key, required this.label, required this.foodCal,
+      required this.burnedCal, required this.sessions, required this.loggedDays});
+}
+
 class _SummaryTabState extends State<_SummaryTab> {
   String? _aiInsight;
   bool _loadingAi = false;
 
-  Future<void> _getAiCoach(int foodCal, int burnedCal, int bmr, double bodyFat, double protein) async {
+  List<_MonthData> _months = [];
+  bool _monthlyLoaded = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadMonthlyData();
+  }
+
+  Future<void> _loadMonthlyData() async {
+    final foodSnap = await FirebaseFirestore.instance
+        .collection('daily_food_logs')
+        .where('memberId', isEqualTo: widget.memberId)
+        .get();
+    final exSnap = await FirebaseFirestore.instance
+        .collection('daily_exercise_logs')
+        .where('memberId', isEqualTo: widget.memberId)
+        .get();
+
+    // Group by 'yyyy-MM'
+    final Map<String, int> foodByMonth = {};
+    final Map<String, int> burnedByMonth = {};
+    final Map<String, int> sessionsByMonth = {};
+    final Map<String, Set<String>> daysByMonth = {};
+
+    for (final d in foodSnap.docs) {
+      final date = d['date'] as String? ?? '';
+      if (date.length < 7) continue;
+      final key = date.substring(0, 7); // 'yyyy-MM'
+      final cal = (d['calories'] as num?)?.toInt() ?? 0;
+      foodByMonth[key] = (foodByMonth[key] ?? 0) + cal;
+      daysByMonth.putIfAbsent(key, () => {}).add(date);
+    }
+    for (final d in exSnap.docs) {
+      final date = d['date'] as String? ?? '';
+      if (date.length < 7) continue;
+      final key = date.substring(0, 7);
+      final cal = (d['caloriesBurned'] as num?)?.toInt() ?? 0;
+      burnedByMonth[key] = (burnedByMonth[key] ?? 0) + cal;
+      sessionsByMonth[key] = (sessionsByMonth[key] ?? 0) + 1;
+    }
+
+    // Merge all keys
+    final allKeys = {...foodByMonth.keys, ...burnedByMonth.keys}.toList();
+    allKeys.sort((a, b) => b.compareTo(a)); // newest first
+
+    final months = allKeys.map((key) {
+      final parts = key.split('-');
+      final dt = DateTime(int.parse(parts[0]), int.parse(parts[1]));
+      return _MonthData(
+        key: key,
+        label: DateFormat('MMM yyyy').format(dt),
+        foodCal: foodByMonth[key] ?? 0,
+        burnedCal: burnedByMonth[key] ?? 0,
+        sessions: sessionsByMonth[key] ?? 0,
+        loggedDays: daysByMonth[key]?.length ?? 0,
+      );
+    }).toList();
+
+    if (mounted) setState(() { _months = months; _monthlyLoaded = true; });
+  }
+
+  Future<void> _getAiCoach({
+    required int foodCal, required int burnedCal, required int bmr,
+    required double bodyFat, required double protein,
+  }) async {
     setState(() { _loadingAi = true; _aiInsight = null; });
     try {
       final net = foodCal - burnedCal;
+      final now = DateTime.now();
+
+      // Build history summary for AI (last 4 months max)
+      final recentMonths = _months.take(4).toList();
+      final historyLines = recentMonths.map((m) {
+        final avgDaily = m.loggedDays > 0 ? (m.foodCal / m.loggedDays).round() : 0;
+        return '${m.label}: avg $avgDaily kcal/day, ${m.sessions} exercise sessions, ${m.burnedCal} kcal burned';
+      }).join('\n');
+
       final res = await http.post(
         Uri.parse('https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key=${widget.geminiKey}'),
         headers: {'Content-Type': 'application/json'},
         body: jsonEncode({
           'contents': [{
-            'parts': [{'text': '''You are a personal wellness coach. Member stats today:
-- Calories eaten: $foodCal kcal
-- Calories burned (exercise): $burnedCal kcal
-- Net calories: $net kcal
-- BMR (daily base burn): $bmr kcal
-- Body fat: ${bodyFat.toStringAsFixed(1)}%
-- Protein consumed: ${protein.toStringAsFixed(0)}g
+            'parts': [{'text': '''You are a caring personal wellness coach. The member does NOT go to a gym — suggest only home exercises. Today's stats:
+- Eaten: $foodCal kcal | Burned: $burnedCal kcal | Net: $net kcal | BMR: $bmr kcal
+- Body fat: ${bodyFat.toStringAsFixed(1)}% | Protein: ${protein.toStringAsFixed(0)}g
 
-Give a short, motivating personal coach message (3-4 sentences). Be specific about their numbers. Tell them if they're in deficit/surplus, if protein is good, and one actionable tip. Sound warm and human, not robotic.'''}]
+Monthly history (newest first):
+$historyLines
+
+Based on the trend across all months:
+1. Tell them honestly if their calories are improving or getting worse over time (1 sentence)
+2. Comment on exercise consistency (1 sentence)
+3. Suggest 2-3 HOME exercises specifically suited for them (walking, yoga, stretching, dancing, skipping, bodyweight squats, stair climbing — NO gym)
+4. One encouraging closing line
+
+Be warm and personal. Under 160 words. No bullet points.'''}]
           }],
-          'generationConfig': {'temperature': 0.7, 'maxOutputTokens': 200},
+          'generationConfig': {'temperature': 0.8, 'maxOutputTokens': 280},
         }),
       );
       if (res.statusCode == 200) {
         final data = jsonDecode(res.body);
         setState(() => _aiInsight = data['candidates'][0]['content']['parts'][0]['text'] as String);
+      } else {
+        setState(() => _aiInsight = _fallbackInsight());
       }
     } catch (_) {
-      setState(() => _aiInsight = 'Keep going! Every healthy choice counts. Stay consistent and results will follow.');
+      setState(() => _aiInsight = _fallbackInsight());
     }
     setState(() => _loadingAi = false);
   }
+
+  String _fallbackInsight() =>
+      'Try a 20-minute walk after dinner, 10 minutes of morning yoga, and 3 sets of bodyweight squats at home. No gym needed — consistency beats intensity. Keep going!';
+
 
   @override
   Widget build(BuildContext context) {
@@ -678,10 +775,17 @@ Give a short, motivating personal coach message (3-4 sentences). Be specific abo
                 final net = foodCal - burnedCal;
                 final deficit = bmr - net;
 
+                // Auto-load AI when data is ready
+                if (_monthlyLoaded && _aiInsight == null && !_loadingAi && foodDocs.isNotEmpty) {
+                  WidgetsBinding.instance.addPostFrameCallback((_) {
+                    _getAiCoach(foodCal: foodCal, burnedCal: burnedCal, bmr: bmr, bodyFat: bodyFat, protein: protein);
+                  });
+                }
+
                 return ListView(
                   padding: const EdgeInsets.all(16),
                   children: [
-                    // Calorie balance card
+                    // Today's calorie balance
                     Container(
                       padding: const EdgeInsets.all(18),
                       decoration: BoxDecoration(
@@ -700,7 +804,6 @@ Give a short, motivating personal coach message (3-4 sentences). Be specific abo
                             _calPill('⚡ Net', net, net > bmr ? AppColors.error : AppColors.success),
                           ]),
                           const SizedBox(height: 16),
-                          // BMR comparison
                           Container(
                             padding: const EdgeInsets.all(12),
                             decoration: BoxDecoration(color: Colors.white.withOpacity(0.05), borderRadius: BorderRadius.circular(10)),
@@ -710,7 +813,7 @@ Give a short, motivating personal coach message (3-4 sentences). Be specific abo
                                 Text('$bmr kcal/day', style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 15)),
                               ]),
                               Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
-                                Text(deficit >= 0 ? 'Deficit' : 'Surplus', style: TextStyle(color: deficit >= 0 ? AppColors.success : AppColors.error, fontSize: 11)),
+                                Text(deficit >= 0 ? 'Deficit ✓' : 'Surplus ⚠️', style: TextStyle(color: deficit >= 0 ? AppColors.success : AppColors.error, fontSize: 11)),
                                 Text('${deficit.abs()} kcal', style: TextStyle(color: deficit >= 0 ? AppColors.success : AppColors.error, fontWeight: FontWeight.bold, fontSize: 15)),
                               ]),
                             ]),
@@ -720,6 +823,103 @@ Give a short, motivating personal coach message (3-4 sentences). Be specific abo
                     ),
                     const SizedBox(height: 16),
 
+                    // Full monthly history timetable
+                    if (_monthlyLoaded && _months.isNotEmpty) ...[
+                      Container(
+                        decoration: BoxDecoration(
+                          color: AppColors.surface,
+                          borderRadius: BorderRadius.circular(14),
+                          border: Border.all(color: AppColors.cardBorder),
+                        ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            // Header
+                            Padding(
+                              padding: const EdgeInsets.fromLTRB(16, 14, 16, 10),
+                              child: Row(
+                                children: [
+                                  const Text('📅  Monthly History', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15)),
+                                  const Spacer(),
+                                  Text('${_months.length} months', style: const TextStyle(color: AppColors.textSecondary, fontSize: 12)),
+                                ],
+                              ),
+                            ),
+                            // Column headers
+                            Container(
+                              color: AppColors.surfaceVariant,
+                              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+                              child: Row(children: const [
+                                Expanded(flex: 3, child: Text('Month', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: AppColors.textSecondary))),
+                                Expanded(flex: 3, child: Text('Eaten', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: AppColors.textSecondary))),
+                                Expanded(flex: 3, child: Text('Burned', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: AppColors.textSecondary))),
+                                Expanded(flex: 2, child: Text('Sessions', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: AppColors.textSecondary))),
+                                Expanded(flex: 2, child: Text('Days', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: AppColors.textSecondary))),
+                              ]),
+                            ),
+                            // Rows — all months, newest first
+                            ..._months.asMap().entries.map((entry) {
+                              final i = entry.key;
+                              final m = entry.value;
+                              final isCurrentMonth = m.key == DateFormat('yyyy-MM').format(DateTime.now());
+                              final prevFood = i + 1 < _months.length ? _months[i + 1].foodCal : null;
+                              final trend = prevFood != null
+                                  ? (m.foodCal < prevFood ? 'down' : m.foodCal > prevFood ? 'up' : 'same')
+                                  : null;
+                              final avgDaily = m.loggedDays > 0 ? (m.foodCal / m.loggedDays).round() : 0;
+
+                              return Container(
+                                decoration: BoxDecoration(
+                                  color: isCurrentMonth ? AppColors.primary.withOpacity(0.06) : Colors.transparent,
+                                  border: Border(bottom: BorderSide(color: AppColors.cardBorder, width: 0.5)),
+                                ),
+                                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+                                child: Row(children: [
+                                  Expanded(flex: 3, child: Column(
+                                    crossAxisAlignment: CrossAxisAlignment.start,
+                                    children: [
+                                      Row(children: [
+                                        Text(m.label, style: TextStyle(
+                                          fontSize: 13,
+                                          fontWeight: isCurrentMonth ? FontWeight.bold : FontWeight.normal,
+                                          color: isCurrentMonth ? AppColors.primary : AppColors.textPrimary,
+                                        )),
+                                        if (isCurrentMonth) ...[
+                                          const SizedBox(width: 4),
+                                          Container(
+                                            padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
+                                            decoration: BoxDecoration(color: AppColors.primary, borderRadius: BorderRadius.circular(6)),
+                                            child: const Text('Now', style: TextStyle(color: Colors.white, fontSize: 9, fontWeight: FontWeight.bold)),
+                                          ),
+                                        ],
+                                      ]),
+                                      Text('avg $avgDaily/day', style: const TextStyle(fontSize: 10, color: AppColors.textSecondary)),
+                                    ],
+                                  )),
+                                  Expanded(flex: 3, child: Row(children: [
+                                    Text('${m.foodCal}', style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
+                                    if (trend != null) ...[
+                                      const SizedBox(width: 4),
+                                      Icon(
+                                        trend == 'down' ? Icons.arrow_downward : trend == 'up' ? Icons.arrow_upward : Icons.remove,
+                                        size: 12,
+                                        color: trend == 'down' ? AppColors.success : trend == 'up' ? AppColors.error : AppColors.textSecondary,
+                                      ),
+                                    ],
+                                  ])),
+                                  Expanded(flex: 3, child: Text('${m.burnedCal}', style: const TextStyle(fontSize: 13, color: AppColors.accent))),
+                                  Expanded(flex: 2, child: Text('${m.sessions}', style: const TextStyle(fontSize: 13))),
+                                  Expanded(flex: 2, child: Text('${m.loggedDays}d', style: const TextStyle(fontSize: 13, color: AppColors.textSecondary))),
+                                ]),
+                              );
+                            }),
+                            const SizedBox(height: 4),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(height: 16),
+                    ],
+
                     // Macros breakdown
                     Container(
                       padding: const EdgeInsets.all(16),
@@ -728,7 +928,7 @@ Give a short, motivating personal coach message (3-4 sentences). Be specific abo
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          const Text('Macros Breakdown', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15)),
+                          const Text('Today\'s Macros', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15)),
                           const SizedBox(height: 14),
                           _macroBar('Protein', protein, 120, Colors.greenAccent.shade700),
                           const SizedBox(height: 10),
@@ -740,11 +940,11 @@ Give a short, motivating personal coach message (3-4 sentences). Be specific abo
                     ),
                     const SizedBox(height: 16),
 
-                    // AI Coach
+                    // AI Coach — auto-loads, no button needed
                     Container(
                       padding: const EdgeInsets.all(16),
                       decoration: BoxDecoration(
-                        gradient: LinearGradient(colors: [AppColors.primary.withOpacity(0.8), AppColors.primaryDark]),
+                        gradient: LinearGradient(colors: [AppColors.primary.withOpacity(0.85), AppColors.primaryDark]),
                         borderRadius: BorderRadius.circular(14),
                       ),
                       child: Column(
@@ -753,24 +953,43 @@ Give a short, motivating personal coach message (3-4 sentences). Be specific abo
                           const Row(children: [
                             Text('🤖', style: TextStyle(fontSize: 20)),
                             SizedBox(width: 8),
-                            Text('AI Coach Insight', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 15)),
+                            Text('Your AI Coach', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 15)),
                           ]),
-                          const SizedBox(height: 12),
+                          const SizedBox(height: 4),
+                          const Text('Home exercises · Monthly trends · Personal advice',
+                              style: TextStyle(color: Colors.white54, fontSize: 11)),
+                          const SizedBox(height: 14),
                           if (_loadingAi)
-                            const Center(child: CircularProgressIndicator(color: Colors.white))
+                            const Center(child: Padding(
+                              padding: EdgeInsets.symmetric(vertical: 12),
+                              child: CircularProgressIndicator(color: Colors.white),
+                            ))
                           else if (_aiInsight != null)
-                            Text(_aiInsight!, style: const TextStyle(color: Colors.white, fontSize: 13, height: 1.6))
+                            Text(_aiInsight!, style: const TextStyle(color: Colors.white, fontSize: 13, height: 1.7))
                           else
-                            ElevatedButton.icon(
-                              onPressed: () => _getAiCoach(foodCal, burnedCal, bmr, bodyFat, protein),
-                              icon: const Icon(Icons.auto_awesome_rounded),
-                              label: const Text('Get AI Coach Feedback'),
-                              style: ElevatedButton.styleFrom(
-                                backgroundColor: Colors.white,
-                                foregroundColor: AppColors.primary,
-                                minimumSize: const Size(double.infinity, 44),
+                            Column(children: [
+                              const Text('Log your food first to get personalized advice.',
+                                  style: TextStyle(color: Colors.white70, fontSize: 13)),
+                              const SizedBox(height: 10),
+                              ElevatedButton.icon(
+                                onPressed: () => _getAiCoach(foodCal: foodCal, burnedCal: burnedCal, bmr: bmr, bodyFat: bodyFat, protein: protein),
+                                icon: const Icon(Icons.auto_awesome_rounded),
+                                label: const Text('Get Coach Advice'),
+                                style: ElevatedButton.styleFrom(
+                                  backgroundColor: Colors.white,
+                                  foregroundColor: AppColors.primary,
+                                  minimumSize: const Size(double.infinity, 44),
+                                ),
                               ),
+                            ]),
+                          if (_aiInsight != null) ...[
+                            const SizedBox(height: 12),
+                            TextButton.icon(
+                              onPressed: () => _getAiCoach(foodCal: foodCal, burnedCal: burnedCal, bmr: bmr, bodyFat: bodyFat, protein: protein),
+                              icon: const Icon(Icons.refresh, color: Colors.white54, size: 16),
+                              label: const Text('Refresh advice', style: TextStyle(color: Colors.white54, fontSize: 12)),
                             ),
+                          ],
                         ],
                       ),
                     ),
@@ -784,6 +1003,7 @@ Give a short, motivating personal coach message (3-4 sentences). Be specific abo
       },
     );
   }
+
 
   Widget _calPill(String label, int val, Color color) => Column(children: [
     Text(label, style: const TextStyle(color: Colors.white54, fontSize: 10)),

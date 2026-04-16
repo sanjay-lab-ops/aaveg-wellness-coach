@@ -152,6 +152,27 @@ class _AuthScreenState extends ConsumerState<AuthScreen>
           if (mounted) setState(() { _loading = false; _error = 'This number is registered as a coach. Use the Coach tab.'; });
           return;
         }
+
+        // Find the member by phone and check status
+        final digits = _fullPhone.replaceAll(RegExp(r'[^\d]'), '');
+        final last10 = digits.length >= 10 ? digits.substring(digits.length - 10) : digits;
+        final allMembers = await db.collection('members').get();
+        QueryDocumentSnapshot? memberDoc;
+        for (final doc in allMembers.docs) {
+          final p = (doc.data() as Map)['phone']?.toString() ?? '';
+          final pd = p.replaceAll(RegExp(r'[^\d]'), '');
+          final pl = pd.length >= 10 ? pd.substring(pd.length - 10) : pd;
+          if (pl == last10 && last10.isNotEmpty) { memberDoc = doc; break; }
+        }
+
+        if (memberDoc != null) {
+          final memberStatus = (memberDoc.data() as Map)['status'] ?? 'active';
+          if (memberStatus == 'pending') {
+            if (mounted) context.go('/member-pending');
+            return;
+          }
+        }
+
         if (mounted) context.go('/member-portal');
       }
     } on FirebaseAuthException catch (e) {
@@ -174,73 +195,74 @@ class _AuthScreenState extends ConsumerState<AuthScreen>
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: AppColors.background,
+      backgroundColor: AppColors.darkBg,
       body: SafeArea(
         child: SingleChildScrollView(
           child: Column(
             children: [
-              // Header
+              // Full-screen dark luxury header
               Container(
                 width: double.infinity,
-                padding: const EdgeInsets.symmetric(vertical: 40),
+                padding: const EdgeInsets.fromLTRB(24, 48, 24, 40),
                 decoration: const BoxDecoration(
-                  gradient: AppColors.primaryGradient,
-                  borderRadius: BorderRadius.only(
-                    bottomLeft: Radius.circular(32),
-                    bottomRight: Radius.circular(32),
-                  ),
+                  gradient: AppColors.luxuryGradient,
                 ),
                 child: Column(
                   children: [
+                    // Logo
                     Container(
-                      width: 80,
-                      height: 80,
-                      decoration: const BoxDecoration(
+                      width: 88,
+                      height: 88,
+                      decoration: BoxDecoration(
+                        gradient: AppColors.goldGradient,
                         shape: BoxShape.circle,
-                        color: Colors.white,
+                        boxShadow: [BoxShadow(color: AppColors.gold.withOpacity(0.4), blurRadius: 24, offset: const Offset(0, 8))],
                       ),
                       child: const Center(
-                        child: Text(
-                          'A',
-                          style: TextStyle(
-                            fontSize: 36,
-                            fontWeight: FontWeight.bold,
-                            color: AppColors.primary,
-                          ),
-                        ),
+                        child: Text('A', style: TextStyle(fontSize: 38, fontWeight: FontWeight.bold, color: Colors.white)),
                       ),
                     ),
-                    const SizedBox(height: 16),
+                    const SizedBox(height: 20),
                     const Text(
                       AppStrings.appName,
-                      style: TextStyle(
-                        fontSize: 24,
-                        fontWeight: FontWeight.bold,
-                        color: Colors.white,
-                      ),
+                      style: TextStyle(fontSize: 30, fontWeight: FontWeight.bold, color: Colors.white, letterSpacing: 1.2),
                     ),
-                    const SizedBox(height: 4),
+                    const SizedBox(height: 6),
                     Text(
                       AppStrings.appTagline,
-                      style: TextStyle(
-                        fontSize: 13,
-                        color: Colors.white.withOpacity(0.85),
-                      ),
+                      textAlign: TextAlign.center,
+                      style: TextStyle(fontSize: 14, color: Colors.white.withOpacity(0.65), height: 1.4),
                     ),
+                    const SizedBox(height: 28),
+                    // Feature pills
+                    Wrap(spacing: 8, runSpacing: 8, alignment: WrapAlignment.center, children: [
+                      _featurePill('🍽️ Food Tracking'),
+                      _featurePill('💪 Exercise Log'),
+                      _featurePill('📊 AI Coach'),
+                      _featurePill('⚖️ Weight Progress'),
+                    ]),
                   ],
                 ),
               ),
 
-              const SizedBox(height: 32),
-
-              // Tab Bar
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 24),
-                child: Container(
-                  decoration: BoxDecoration(
-                    color: AppColors.surfaceVariant,
-                    borderRadius: BorderRadius.circular(12),
-                  ),
+              // White card form area
+              Container(
+                decoration: const BoxDecoration(
+                  color: Color(0xFFF2F6F3),
+                  borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
+                ),
+                child: Column(
+                  children: [
+                    const SizedBox(height: 28),
+                    // Tab Bar
+                    Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 24),
+                      child: Container(
+                        decoration: BoxDecoration(
+                          color: Colors.white,
+                          borderRadius: BorderRadius.circular(14),
+                          boxShadow: [BoxShadow(color: Colors.black.withOpacity(0.06), blurRadius: 10, offset: const Offset(0, 3))],
+                        ),
                   child: TabBar(
                     controller: _tabController,
                     indicator: BoxDecoration(
@@ -254,15 +276,13 @@ class _AuthScreenState extends ConsumerState<AuthScreen>
                       Tab(text: AppStrings.coachLogin),
                       Tab(text: AppStrings.memberLogin),
                     ],
-                  ),
-                ),
-              ),
-
-              const SizedBox(height: 32),
-
-              // Form
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 24),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 32),
+                    // Form
+                    Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 24),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
@@ -476,14 +496,27 @@ class _AuthScreenState extends ConsumerState<AuthScreen>
                         ),
                       ),
                     ],
-                    const SizedBox(height: 32),
+                    const SizedBox(height: 40),
                   ],
                 ),
               ),
+                  ], // closes white card Column children
+                ), // closes white card Column
+              ), // closes white card Container
             ],
           ),
         ),
       ),
     );
   }
+
+  Widget _featurePill(String label) => Container(
+    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+    decoration: BoxDecoration(
+      color: Colors.white.withOpacity(0.1),
+      borderRadius: BorderRadius.circular(20),
+      border: Border.all(color: Colors.white.withOpacity(0.2)),
+    ),
+    child: Text(label, style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w500)),
+  );
 }

@@ -7,12 +7,7 @@ import 'package:aaveg/core/models/member_model.dart';
 import 'package:aaveg/core/providers/auth_provider.dart';
 import 'package:aaveg/core/providers/members_provider.dart';
 
-const _herbaProducts = [
-  'Formula 1 Shake',
-  'Aloe Vera',
-  'Herbal Tea',
-  'Protein Drink Mix',
-];
+const _herbaProducts = <String>[];
 
 class AddMemberScreen extends ConsumerStatefulWidget {
   const AddMemberScreen({super.key});
@@ -76,6 +71,7 @@ class _AddMemberScreenState extends ConsumerState<AddMemberScreen> {
         targetWeight: double.parse(_targetWeightController.text.trim()),
         currentWeight: double.parse(_startWeightController.text.trim()),
         weightGoal: _weightGoal,
+        status: MemberStatus.pending,
         joinedAt: DateTime.now(),
         herbalifePProducts: _selectedProducts.toList(),
         healthConditions:
@@ -299,35 +295,7 @@ class _AddMemberScreenState extends ConsumerState<AddMemberScreen> {
             ),
             const SizedBox(height: 24),
 
-            _sectionHeader('Herbalife Products'),
-            const SizedBox(height: 12),
-            Wrap(
-              spacing: 8,
-              runSpacing: 8,
-              children: _herbaProducts.map((product) {
-                final selected = _selectedProducts.contains(product);
-                return FilterChip(
-                  label: Text(product),
-                  selected: selected,
-                  onSelected: (val) {
-                    setState(() {
-                      if (val) {
-                        _selectedProducts.add(product);
-                      } else {
-                        _selectedProducts.remove(product);
-                      }
-                    });
-                  },
-                  selectedColor: AppColors.primary.withOpacity(0.15),
-                  checkmarkColor: AppColors.primary,
-                  labelStyle: TextStyle(
-                    color: selected ? AppColors.primary : AppColors.textSecondary,
-                    fontWeight: selected ? FontWeight.w600 : FontWeight.normal,
-                  ),
-                );
-              }).toList(),
-            ),
-            const SizedBox(height: 24),
+            const SizedBox(height: 8),
 
             _sectionHeader('Health & Notes (Optional)'),
             const SizedBox(height: 12),

@@ -2,7 +2,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 
 enum WeightGoal { loss, gain, maintenance }
 
-enum MemberStatus { active, inactive, paused }
+enum MemberStatus { active, inactive, paused, pending }
 
 class Member {
   final String id;

@@ -374,24 +374,7 @@ class _CoachProfileScreenState extends ConsumerState<CoachProfileScreen> {
               ),
               const SizedBox(height: 14),
 
-              // Herbalife
-              _SectionCard(
-                title: 'Herbalife Details',
-                icon: Icons.emoji_events,
-                children: [
-                  _InfoRow(label: 'Rank', value: _rankLabel(coach.rank)),
-                  _InfoRow(
-                    label: 'Volume Points',
-                    value: coach.volumePoints.toStringAsFixed(0),
-                  ),
-                  if (coach.herbalifeSponsorId != null)
-                    _InfoRow(
-                      label: 'Sponsor ID',
-                      value: coach.herbalifeSponsorId!,
-                    ),
-                ],
-              ),
-              const SizedBox(height: 14),
+              const SizedBox(height: 0),
 
               // App settings
               _SectionCard(

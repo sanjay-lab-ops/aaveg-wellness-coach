@@ -22,7 +22,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
       icon: Icons.self_improvement,
       title: 'Welcome to\nAAVEG',
       subtitle:
-          'Your wellness momentum — the complete app for Herbalife wellness coaches in India.\n'
+          'Your wellness momentum — the complete app for personal wellness coaches.\n'
           'Manage your club, track members, and grow your business — all in one place.',
       tag: null,
     ),

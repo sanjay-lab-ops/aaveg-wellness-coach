@@ -26,6 +26,8 @@ import 'package:aaveg/features/membership/membership_screen.dart';
 import 'package:aaveg/features/food_scanner/food_scanner_screen.dart';
 import 'package:aaveg/features/whatsapp/whatsapp_reminders_screen.dart';
 import 'package:aaveg/features/member_portal/member_portal_screen.dart';
+import 'package:aaveg/features/member_portal/member_pending_screen.dart';
+import 'package:aaveg/features/member_portal/member_self_setup_screen.dart';
 import 'package:aaveg/features/progress_photos/progress_photos_screen.dart';
 import 'package:aaveg/features/daily_log/daily_log_screen.dart';
 
@@ -161,6 +163,14 @@ final _router = GoRouter(
     GoRoute(
       path: '/member-portal',
       builder: (_, __) => const MemberPortalScreen(),
+    ),
+    GoRoute(
+      path: '/member-pending',
+      builder: (_, __) => const MemberPendingScreen(),
+    ),
+    GoRoute(
+      path: '/member-setup',
+      builder: (_, __) => const MemberSelfSetupScreen(),
     ),
     GoRoute(
       path: '/progress-photos/:memberId/:memberName',

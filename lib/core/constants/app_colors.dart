@@ -16,9 +16,9 @@ class AppColors {
   static const Color accentLight = Color(0xFFFFEDE6);
 
   // Backgrounds
-  static const Color background = Color(0xFFF4F6F9);
+  static const Color background = Color(0xFFF2F6F3);
   static const Color surface = Color(0xFFFFFFFF);
-  static const Color surfaceVariant = Color(0xFFEEF5F0);
+  static const Color surfaceVariant = Color(0xFFE8F2EC);
 
   // Dark luxury (for hero sections)
   static const Color darkBg = Color(0xFF0B1D13);

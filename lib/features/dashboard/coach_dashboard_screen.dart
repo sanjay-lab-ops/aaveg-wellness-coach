@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:aaveg/core/constants/app_colors.dart';
 import 'package:aaveg/core/constants/app_strings.dart';
 import 'package:aaveg/core/models/coach_model.dart';
@@ -20,6 +21,7 @@ class CoachDashboardScreen extends ConsumerWidget {
     final reminders = ref.watch(coachRemindersProvider).asData?.value ?? [];
 
     final activeMembers = members.where((m) => m.status == MemberStatus.active).length;
+    final pendingMembers = members.where((m) => m.status == MemberStatus.pending).toList();
     final presentToday = todayAttendance.length;
     final loggedToday = members.where((m) => m.hasLoggedToday).length;
     final turnout = activeMembers > 0 ? ((presentToday / activeMembers) * 100).toInt() : 0;
@@ -208,6 +210,12 @@ class CoachDashboardScreen extends ConsumerWidget {
                   const SizedBox(height: 20),
                 ],
 
+                // Pending Approvals
+                if (pendingMembers.isNotEmpty) ...[
+                  _PendingApprovalsCard(members: pendingMembers),
+                  const SizedBox(height: 24),
+                ],
+
                 // Quick Actions
                 _SectionHeader(title: 'Quick Actions', onMore: null),
                 const SizedBox(height: 12),
@@ -242,6 +250,131 @@ class CoachDashboardScreen extends ConsumerWidget {
           'Mark Attendance',
           style: TextStyle(color: Colors.white, fontWeight: FontWeight.w700, letterSpacing: 0.3),
         ),
+      ),
+    );
+  }
+}
+
+// ── Pending Approvals Card ────────────────────────────────────────────────────
+class _PendingApprovalsCard extends StatelessWidget {
+  final List<dynamic> members;
+  const _PendingApprovalsCard({required this.members});
+
+  Future<void> _approve(BuildContext context, String memberId, String memberName) async {
+    await FirebaseFirestore.instance.collection('members').doc(memberId).update({'status': 'active'});
+    if (context.mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('$memberName approved! They can now access the app.'),
+          backgroundColor: AppColors.success,
+        ),
+      );
+    }
+  }
+
+  Future<void> _reject(BuildContext context, String memberId, String memberName) async {
+    final confirm = await showDialog<bool>(
+      context: context,
+      builder: (_) => AlertDialog(
+        title: const Text('Reject Member?'),
+        content: Text('Remove $memberName from pending list?'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Cancel')),
+          TextButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Remove', style: TextStyle(color: AppColors.error)),
+          ),
+        ],
+      ),
+    );
+    if (confirm == true) {
+      await FirebaseFirestore.instance.collection('members').doc(memberId).update({'status': 'inactive'});
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      decoration: BoxDecoration(
+        color: AppColors.surface,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: AppColors.gold.withOpacity(0.5)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+            decoration: BoxDecoration(
+              gradient: LinearGradient(
+                colors: [AppColors.gold.withOpacity(0.15), AppColors.gold.withOpacity(0.05)],
+              ),
+              borderRadius: const BorderRadius.vertical(top: Radius.circular(14)),
+            ),
+            child: Row(
+              children: [
+                const Text('🔔', style: TextStyle(fontSize: 18)),
+                const SizedBox(width: 8),
+                const Text('Pending Approvals',
+                    style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15, color: AppColors.textPrimary)),
+                const Spacer(),
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                  decoration: BoxDecoration(
+                    color: AppColors.gold,
+                    borderRadius: BorderRadius.circular(20),
+                  ),
+                  child: Text('${members.length}',
+                      style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 13)),
+                ),
+              ],
+            ),
+          ),
+          ...members.map((m) => Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+            child: Row(
+              children: [
+                CircleAvatar(
+                  radius: 20,
+                  backgroundColor: AppColors.primary.withOpacity(0.15),
+                  child: Text(
+                    (m.name.isNotEmpty ? m.name[0].toUpperCase() : '?'),
+                    style: const TextStyle(color: AppColors.primary, fontWeight: FontWeight.bold),
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(m.name, style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 14)),
+                      Text(m.phone, style: const TextStyle(color: AppColors.textSecondary, fontSize: 12)),
+                    ],
+                  ),
+                ),
+                TextButton(
+                  onPressed: () => _reject(context, m.id, m.name),
+                  style: TextButton.styleFrom(foregroundColor: AppColors.error, padding: EdgeInsets.zero),
+                  child: const Text('Reject', style: TextStyle(fontSize: 12)),
+                ),
+                const SizedBox(width: 4),
+                ElevatedButton(
+                  onPressed: () => _approve(context, m.id, m.name),
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: AppColors.success,
+                    foregroundColor: Colors.white,
+                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                    minimumSize: Size.zero,
+                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                  ),
+                  child: const Text('Approve', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
+                ),
+              ],
+            ),
+          )),
+          const SizedBox(height: 4),
+        ],
       ),
     );
   }

@@ -1,7 +1,9 @@
+import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:go_router/go_router.dart';
+import 'package:http/http.dart' as http;
 import 'package:aaveg/core/constants/app_colors.dart';
 import 'package:intl/intl.dart';
 
@@ -64,10 +66,8 @@ class _MemberPortalScreenState extends State<MemberPortalScreen> {
     }
 
     if (match == null) {
-      setState(() {
-        _error = 'Phone not registered (${rawPhone}).\nAsk your coach to add your number to the club.';
-        _loading = false;
-      });
+      // Not found → send to self-setup so they can create their own profile
+      if (mounted) context.go('/member-setup');
       return;
     }
 
@@ -222,6 +222,10 @@ class _MemberPortalScreenState extends State<MemberPortalScreen> {
 
                   // Personal Health Assistant
                   _DailyLogBanner(memberId: _memberId!, memberName: name),
+                  const SizedBox(height: 16),
+
+                  // Monthly AI insight — auto loads
+                  _MonthlyInsightCard(memberId: _memberId!, memberName: name),
                   const SizedBox(height: 16),
 
                   // Weight progress
@@ -970,6 +974,187 @@ class _MembershipCard extends StatelessWidget {
           ),
         );
       },
+    );
+  }
+}
+
+// ── Monthly Insight Card ──────────────────────────────────────────────────────
+class _MonthlyInsightCard extends StatefulWidget {
+  final String memberId;
+  final String memberName;
+  const _MonthlyInsightCard({required this.memberId, required this.memberName});
+
+  @override
+  State<_MonthlyInsightCard> createState() => _MonthlyInsightCardState();
+}
+
+class _MonthlyInsightCardState extends State<_MonthlyInsightCard> {
+  static const _geminiKey = 'AIzaSyBVkoWKkWXZDZe3C8SbNaw4szUd9TObxuI';
+  String? _insight;
+  bool _loading = true;
+  int _thisFood = 0, _lastFood = 0, _thisEx = 0, _lastEx = 0, _thisSess = 0, _lastSess = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadAndGenerate();
+  }
+
+  Future<void> _loadAndGenerate() async {
+    final now = DateTime.now();
+    final df = DateFormat('yyyy-MM-dd');
+    final thisStart = df.format(DateTime(now.year, now.month, 1));
+    final lastStart = df.format(DateTime(now.year, now.month - 1, 1));
+    final lastEnd = df.format(DateTime(now.year, now.month, 1));
+
+    final foodSnap = await FirebaseFirestore.instance
+        .collection('daily_food_logs')
+        .where('memberId', isEqualTo: widget.memberId)
+        .get();
+    final exSnap = await FirebaseFirestore.instance
+        .collection('daily_exercise_logs')
+        .where('memberId', isEqualTo: widget.memberId)
+        .get();
+
+    int tf = 0, lf = 0, te = 0, le = 0, ts = 0, ls = 0;
+    for (final d in foodSnap.docs) {
+      final date = d['date'] as String? ?? '';
+      final cal = (d['calories'] as num?)?.toInt() ?? 0;
+      if (date.compareTo(thisStart) >= 0) tf += cal;
+      if (date.compareTo(lastStart) >= 0 && date.compareTo(lastEnd) < 0) lf += cal;
+    }
+    for (final d in exSnap.docs) {
+      final date = d['date'] as String? ?? '';
+      final cal = (d['caloriesBurned'] as num?)?.toInt() ?? 0;
+      if (date.compareTo(thisStart) >= 0) { te += cal; ts++; }
+      if (date.compareTo(lastStart) >= 0 && date.compareTo(lastEnd) < 0) { le += cal; ls++; }
+    }
+
+    if (!mounted) return;
+    setState(() { _thisFood = tf; _lastFood = lf; _thisEx = te; _lastEx = le; _thisSess = ts; _lastSess = ls; });
+
+    // Only call AI if there's data
+    if (tf == 0 && lf == 0) {
+      setState(() { _insight = 'Start logging your food and exercise to get monthly insights and home exercise tips!'; _loading = false; });
+      return;
+    }
+
+    final thisMonth = DateFormat('MMMM').format(now);
+    final lastMonth = DateFormat('MMMM').format(DateTime(now.year, now.month - 1));
+    final avgThis = now.day > 0 ? (tf / now.day).round() : 0;
+    final avgLast = lf > 0 ? (lf / 30).round() : 0;
+
+    try {
+      final res = await http.post(
+        Uri.parse('https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key=$_geminiKey'),
+        headers: {'Content-Type': 'application/json'},
+        body: jsonEncode({
+          'contents': [{
+            'parts': [{'text': '''You are ${widget.memberName}\'s personal wellness coach. Here\'s their monthly data:
+
+$lastMonth: ate ~$lf kcal total (avg ~$avgLast/day), burned ~$le kcal across $ls exercise sessions
+$thisMonth (so far): ate ~$tf kcal total (avg ~$avgThis/day), burned ~$te kcal across $ts sessions
+
+Write a SHORT personal message (3-4 sentences max):
+1. Compare the two months simply — are they eating more or less? Exercising more or less?
+2. Suggest 2 simple HOME exercises to improve (walking, yoga, dancing, bodyweight squats, skipping — NO gym)
+3. End with one encouraging line
+
+Sound like a real caring coach. Use their name ${widget.memberName}. Keep it under 100 words.'''}]
+          }],
+          'generationConfig': {'temperature': 0.8, 'maxOutputTokens': 180},
+        }),
+      );
+      if (res.statusCode == 200) {
+        final data = jsonDecode(res.body);
+        final text = data['candidates'][0]['content']['parts'][0]['text'] as String;
+        if (mounted) setState(() { _insight = text; _loading = false; });
+      } else {
+        _setFallback(avgThis, avgLast, thisMonth, lastMonth);
+      }
+    } catch (_) {
+      _setFallback(avgThis, avgLast, thisMonth, lastMonth);
+    }
+  }
+
+  void _setFallback(int avgThis, int avgLast, String thisMonth, String lastMonth) {
+    final trend = avgThis < avgLast && avgLast > 0
+        ? 'eating less this month — great work!'
+        : 'try to reduce portions slightly each day.';
+    setState(() {
+      _insight = 'You\'re $trend Try a 20-min walk after dinner and 10 mins of morning stretching — no equipment needed. Every step counts, keep going!';
+      _loading = false;
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final now = DateTime.now();
+    final thisMonth = DateFormat('MMMM').format(now);
+    final lastMonth = DateFormat('MMMM').format(DateTime(now.year, now.month - 1));
+
+    return Container(
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        gradient: const LinearGradient(
+          colors: [Color(0xFF0B1D13), Color(0xFF1B3A26)],
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+        ),
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: AppColors.gold.withOpacity(0.3)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(children: [
+            const Text('📊', style: TextStyle(fontSize: 18)),
+            const SizedBox(width: 8),
+            const Text('Monthly Report', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 14)),
+            const Spacer(),
+            GestureDetector(
+              onTap: () { setState(() { _loading = true; _insight = null; }); _loadAndGenerate(); },
+              child: const Icon(Icons.refresh, color: Colors.white38, size: 18),
+            ),
+          ]),
+          if (_thisFood > 0 || _lastFood > 0) ...[
+            const SizedBox(height: 10),
+            Row(children: [
+              _monthPill(lastMonth, _lastFood, _lastEx, _lastSess, faded: true),
+              const SizedBox(width: 8),
+              _monthPill(thisMonth, _thisFood, _thisEx, _thisSess, faded: false),
+            ]),
+          ],
+          const SizedBox(height: 12),
+          if (_loading)
+            const Center(child: Padding(
+              padding: EdgeInsets.symmetric(vertical: 8),
+              child: CircularProgressIndicator(color: AppColors.gold, strokeWidth: 2),
+            ))
+          else if (_insight != null)
+            Text(_insight!, style: const TextStyle(color: Colors.white, fontSize: 13, height: 1.6)),
+        ],
+      ),
+    );
+  }
+
+  Widget _monthPill(String month, int food, int burned, int sessions, {required bool faded}) {
+    return Expanded(
+      child: Container(
+        padding: const EdgeInsets.all(10),
+        decoration: BoxDecoration(
+          color: Colors.white.withOpacity(faded ? 0.05 : 0.1),
+          borderRadius: BorderRadius.circular(10),
+          border: Border.all(color: faded ? Colors.white12 : AppColors.gold.withOpacity(0.4)),
+        ),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text(month, style: TextStyle(color: faded ? Colors.white38 : AppColors.gold, fontSize: 11, fontWeight: FontWeight.w600)),
+          const SizedBox(height: 4),
+          Text('🍽️ $food kcal', style: TextStyle(color: faded ? Colors.white38 : Colors.white, fontSize: 12)),
+          Text('🔥 $burned burned', style: TextStyle(color: faded ? Colors.white38 : Colors.white70, fontSize: 11)),
+          Text('💪 $sessions sessions', style: TextStyle(color: faded ? Colors.white38 : Colors.white70, fontSize: 11)),
+        ]),
+      ),
     );
   }
 }

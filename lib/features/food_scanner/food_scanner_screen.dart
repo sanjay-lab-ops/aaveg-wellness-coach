@@ -5,8 +5,7 @@ import 'package:image_picker/image_picker.dart';
 import 'package:http/http.dart' as http;
 import 'package:aaveg/core/constants/app_colors.dart';
 
-// Gemini API key — keep this private, do not commit to public repos
-const _geminiApiKey = 'AIzaSyD9MJEg9Ua7I2zE4RAKBdVjKG_f7J1GA0o';
+const _geminiApiKey = 'AIzaSyBVkoWKkWXZDZe3C8SbNaw4szUd9TObxuI';
 
 class FoodScannerScreen extends StatefulWidget {
   const FoodScannerScreen({super.key});
@@ -20,450 +19,316 @@ class _FoodScannerScreenState extends State<FoodScannerScreen> {
   bool _scanning = false;
   Map<String, dynamic>? _result;
   String? _error;
-  bool _apiKeyError = false;
 
   Future<void> _pickImage(ImageSource source) async {
     final picker = ImagePicker();
-    final picked = await picker.pickImage(source: source, imageQuality: 70);
+    final picked = await picker.pickImage(source: source, imageQuality: 75);
     if (picked == null) return;
-    setState(() {
-      _image = File(picked.path);
-      _result = null;
-      _error = null;
-      _apiKeyError = false;
-    });
+    setState(() { _image = File(picked.path); _result = null; _error = null; });
     await _scan();
   }
 
   Future<void> _scan() async {
     if (_image == null) return;
     setState(() => _scanning = true);
-
     try {
-      if (_geminiApiKey.isEmpty || _geminiApiKey == 'YOUR_GEMINI_API_KEY') {
-        // Demo mode — real key not set yet
-        await Future.delayed(const Duration(seconds: 2));
-        setState(() {
-          _result = _demoResult();
-          _scanning = false;
-        });
-        return;
-      }
-
       final bytes = await _image!.readAsBytes();
       final b64 = base64Encode(bytes);
-
-      final prompt = '''
-Analyze this food image and return JSON only (no explanation):
+      const prompt = '''
+Analyze this food image. Return ONLY valid JSON, no explanation:
 {
   "foods": [
     {"name": "food name", "portion": "100g", "calories": 200, "protein": 10, "carbs": 25, "fat": 5, "fibre": 2}
   ],
   "total": {"calories": 200, "protein": 10, "carbs": 25, "fat": 5, "fibre": 2},
   "health_score": 7,
-  "tip": "short nutrition tip"
+  "tip": "short practical nutrition tip"
 }
-Estimate portions from the image. Be realistic for Indian food portions.
+Estimate realistic Indian food portions. Be accurate.
 ''';
-
       final res = await http.post(
-        Uri.parse(
-            'https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=$_geminiApiKey'),
+        Uri.parse('https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key=$_geminiApiKey'),
         headers: {'Content-Type': 'application/json'},
         body: jsonEncode({
-          'contents': [
-            {
-              'parts': [
-                {'text': prompt},
-                {
-                  'inline_data': {'mime_type': 'image/jpeg', 'data': b64}
-                }
-              ]
-            }
-          ]
+          'contents': [{
+            'parts': [
+              {'text': prompt},
+              {'inline_data': {'mime_type': 'image/jpeg', 'data': b64}},
+            ]
+          }]
         }),
       );
-
       if (res.statusCode == 200) {
         final data = jsonDecode(res.body);
         final text = data['candidates'][0]['content']['parts'][0]['text'] as String;
         final jsonStr = text.replaceAll('```json', '').replaceAll('```', '').trim();
-        setState(() {
-          _result = jsonDecode(jsonStr);
-          _scanning = false;
-        });
-      } else if (res.statusCode == 404 || res.statusCode == 401 || res.statusCode == 403) {
-        // API key not valid — fall back to demo result so feature stays usable
-        setState(() {
-          _result = _demoResult();
-          _scanning = false;
-          _apiKeyError = true;
-        });
+        setState(() { _result = jsonDecode(jsonStr); _scanning = false; });
       } else {
-        throw Exception('API error: ${res.statusCode}');
+        setState(() { _error = 'Could not analyse this image (${res.statusCode}). Try a clearer photo.'; _scanning = false; });
       }
     } catch (e) {
-      setState(() {
-        _error = 'Could not analyse image. Try again.\n$e';
-        _scanning = false;
-      });
+      setState(() { _error = 'Scan failed. Check your internet and try again.'; _scanning = false; });
     }
   }
-
-  Map<String, dynamic> _demoResult() => {
-        'foods': [
-          {
-            'name': 'Rice (cooked)',
-            'portion': '150g',
-            'calories': 195,
-            'protein': 4,
-            'carbs': 43,
-            'fat': 0,
-            'fibre': 1
-          },
-          {
-            'name': 'Dal (lentils)',
-            'portion': '100g',
-            'calories': 116,
-            'protein': 9,
-            'carbs': 20,
-            'fat': 1,
-            'fibre': 4
-          },
-          {
-            'name': 'Sabzi (vegetables)',
-            'portion': '80g',
-            'calories': 45,
-            'protein': 2,
-            'carbs': 8,
-            'fat': 1,
-            'fibre': 2
-          },
-        ],
-        'total': {
-          'calories': 356,
-          'protein': 15,
-          'carbs': 71,
-          'fat': 2,
-          'fibre': 7
-        },
-        'health_score': 7,
-        'tip':
-            'Good balanced Indian meal! Add more protein (dal/paneer) to support muscle building with your Herbalife program.'
-      };
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
       backgroundColor: AppColors.background,
-      appBar: AppBar(
-        title: const Text('Food Scanner'),
-        backgroundColor: AppColors.primary,
-        foregroundColor: Colors.white,
-      ),
-      body: SingleChildScrollView(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            if (_geminiApiKey.isEmpty || _geminiApiKey == 'YOUR_GEMINI_API_KEY')
-              Container(
-                padding: const EdgeInsets.all(12),
-                margin: const EdgeInsets.only(bottom: 12),
-                decoration: BoxDecoration(
-                  color: AppColors.warning.withOpacity(0.1),
-                  borderRadius: BorderRadius.circular(10),
-                  border: Border.all(
-                      color: AppColors.warning.withOpacity(0.4)),
-                ),
-                child: const Row(
-                  children: [
-                    Icon(Icons.info_outline,
-                        color: AppColors.warning, size: 18),
-                    SizedBox(width: 8),
-                    Expanded(
-                      child: Text(
-                        'Demo mode. Get free Gemini API key at aistudio.google.com to enable real scanning.',
-                        style: TextStyle(
-                            fontSize: 12, color: AppColors.warning),
-                      ),
+      body: CustomScrollView(
+        slivers: [
+          SliverAppBar(
+            expandedHeight: 140,
+            pinned: true,
+            backgroundColor: AppColors.darkBg,
+            foregroundColor: Colors.white,
+            flexibleSpace: FlexibleSpaceBar(
+              background: Container(
+                decoration: const BoxDecoration(gradient: AppColors.luxuryGradient),
+                child: SafeArea(
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(20, 16, 20, 12),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisAlignment: MainAxisAlignment.end,
+                      children: [
+                        const Text('🍽️  AI Food Scanner',
+                            style: TextStyle(color: Colors.white, fontSize: 22, fontWeight: FontWeight.bold)),
+                        const SizedBox(height: 4),
+                        const Text('Point camera at your meal — AI analyses calories instantly',
+                            style: TextStyle(color: Colors.white60, fontSize: 13)),
+                      ],
                     ),
-                  ],
-                ),
-              ),
-
-            if (_apiKeyError)
-              Container(
-                padding: const EdgeInsets.all(12),
-                margin: const EdgeInsets.only(bottom: 12),
-                decoration: BoxDecoration(
-                  color: AppColors.warning.withOpacity(0.1),
-                  borderRadius: BorderRadius.circular(10),
-                  border: Border.all(color: AppColors.warning.withOpacity(0.4)),
-                ),
-                child: const Row(
-                  children: [
-                    Icon(Icons.info_outline, color: AppColors.warning, size: 18),
-                    SizedBox(width: 8),
-                    Expanded(
-                      child: Text(
-                        'Showing estimated result (AI key not active). Results below are sample data.',
-                        style: TextStyle(fontSize: 12, color: AppColors.warning),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-
-            // Camera buttons
-            Row(
-              children: [
-                Expanded(
-                  child: _cameraBtn(
-                    'Take Photo',
-                    Icons.camera_alt,
-                    () => _pickImage(ImageSource.camera),
                   ),
                 ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: _cameraBtn(
-                    'Gallery',
-                    Icons.photo_library,
-                    () => _pickImage(ImageSource.gallery),
-                  ),
-                ),
-              ],
+              ),
             ),
+          ),
 
-            if (_image != null) ...[
-              const SizedBox(height: 16),
-              ClipRRect(
-                borderRadius: BorderRadius.circular(12),
-                child: Image.file(_image!,
-                    width: double.infinity,
-                    height: 200,
-                    fit: BoxFit.cover),
-              ),
-            ],
+          SliverPadding(
+            padding: const EdgeInsets.all(16),
+            sliver: SliverList(
+              delegate: SliverChildListDelegate([
 
-            if (_scanning) ...[
-              const SizedBox(height: 24),
-              const Center(
-                child: Column(
-                  children: [
-                    CircularProgressIndicator(color: AppColors.primary),
-                    SizedBox(height: 12),
-                    Text('Analysing food...',
-                        style:
-                            TextStyle(color: AppColors.textSecondary)),
-                  ],
-                ),
-              ),
-            ],
+                // Camera / Gallery buttons
+                Row(children: [
+                  Expanded(child: _scanBtn(
+                    icon: Icons.camera_alt_rounded,
+                    label: 'Take Photo',
+                    onTap: () => _pickImage(ImageSource.camera),
+                    primary: true,
+                  )),
+                  const SizedBox(width: 12),
+                  Expanded(child: _scanBtn(
+                    icon: Icons.photo_library_rounded,
+                    label: 'From Gallery',
+                    onTap: () => _pickImage(ImageSource.gallery),
+                    primary: false,
+                  )),
+                ]),
+                const SizedBox(height: 16),
 
-            if (_error != null) ...[
-              const SizedBox(height: 16),
-              Container(
-                padding: const EdgeInsets.all(12),
-                decoration: BoxDecoration(
-                  color: AppColors.error.withOpacity(0.1),
-                  borderRadius: BorderRadius.circular(10),
-                ),
-                child: Text(_error!,
-                    style: const TextStyle(color: AppColors.error)),
-              ),
-            ],
+                // Image preview
+                if (_image != null)
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(16),
+                    child: Stack(
+                      children: [
+                        Image.file(_image!, width: double.infinity, height: 220, fit: BoxFit.cover),
+                        if (_scanning)
+                          Container(
+                            width: double.infinity,
+                            height: 220,
+                            color: Colors.black54,
+                            child: const Column(
+                              mainAxisAlignment: MainAxisAlignment.center,
+                              children: [
+                                CircularProgressIndicator(color: AppColors.gold, strokeWidth: 3),
+                                SizedBox(height: 14),
+                                Text('Analysing your meal...', style: TextStyle(color: Colors.white, fontWeight: FontWeight.w600)),
+                              ],
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
 
-            if (_result != null) _buildResult(_result!),
+                if (_error != null) ...[
+                  const SizedBox(height: 16),
+                  Container(
+                    padding: const EdgeInsets.all(14),
+                    decoration: BoxDecoration(
+                      color: AppColors.error.withOpacity(0.08),
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(color: AppColors.error.withOpacity(0.3)),
+                    ),
+                    child: Row(children: [
+                      const Icon(Icons.error_outline, color: AppColors.error, size: 20),
+                      const SizedBox(width: 10),
+                      Expanded(child: Text(_error!, style: const TextStyle(color: AppColors.error, fontSize: 13))),
+                    ]),
+                  ),
+                ],
 
-            const SizedBox(height: 32),
-          ],
-        ),
+                if (_result != null && !_scanning) ...[
+                  const SizedBox(height: 20),
+                  _buildResult(_result!),
+                ],
+
+                if (_image == null) ...[
+                  const SizedBox(height: 32),
+                  _emptyState(),
+                ],
+
+                const SizedBox(height: 40),
+              ]),
+            ),
+          ),
+        ],
       ),
     );
   }
 
-  Widget _cameraBtn(String label, IconData icon, VoidCallback onTap) {
-    return ElevatedButton.icon(
-      onPressed: onTap,
-      icon: Icon(icon),
-      label: Text(label),
-      style: ElevatedButton.styleFrom(
-        padding: const EdgeInsets.symmetric(vertical: 14),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+  Widget _scanBtn({required IconData icon, required String label, required VoidCallback onTap, required bool primary}) {
+    return GestureDetector(
+      onTap: onTap,
+      child: Container(
+        padding: const EdgeInsets.symmetric(vertical: 16),
+        decoration: BoxDecoration(
+          gradient: primary ? AppColors.primaryGradient : null,
+          color: primary ? null : AppColors.surface,
+          borderRadius: BorderRadius.circular(14),
+          border: primary ? null : Border.all(color: AppColors.cardBorder),
+          boxShadow: primary ? [BoxShadow(color: AppColors.primary.withOpacity(0.3), blurRadius: 12, offset: const Offset(0, 4))] : null,
+        ),
+        child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+          Icon(icon, color: primary ? Colors.white : AppColors.textPrimary, size: 20),
+          const SizedBox(width: 8),
+          Text(label, style: TextStyle(
+            color: primary ? Colors.white : AppColors.textPrimary,
+            fontWeight: FontWeight.w700,
+            fontSize: 14,
+          )),
+        ]),
       ),
     );
+  }
+
+  Widget _emptyState() {
+    return Column(children: [
+      Container(
+        width: 100, height: 100,
+        decoration: BoxDecoration(
+          shape: BoxShape.circle,
+          color: AppColors.primary.withOpacity(0.08),
+          border: Border.all(color: AppColors.primary.withOpacity(0.2)),
+        ),
+        child: const Icon(Icons.camera_alt_rounded, size: 44, color: AppColors.primary),
+      ),
+      const SizedBox(height: 16),
+      const Text('Take a photo of your meal', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16, color: AppColors.textPrimary)),
+      const SizedBox(height: 6),
+      const Text('AI instantly identifies every food item,\ncalories, protein, carbs and fat.',
+          textAlign: TextAlign.center, style: TextStyle(color: AppColors.textSecondary, fontSize: 13, height: 1.5)),
+    ]);
   }
 
   Widget _buildResult(Map<String, dynamic> r) {
     final foods = List<Map>.from(r['foods'] ?? []);
     final total = Map<String, dynamic>.from(r['total'] ?? {});
     final score = ((r['health_score'] ?? 5) as num).toInt();
-    final tip = r['tip'] ?? '';
+    final tip = r['tip'] as String? ?? '';
+    final scoreColor = score >= 7 ? AppColors.success : score >= 5 ? AppColors.warning : AppColors.error;
 
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        const SizedBox(height: 20),
-
-        // Health score
-        Row(
-          children: [
-            const Text('Health Score',
-                style: TextStyle(
-                    fontWeight: FontWeight.bold, fontSize: 16)),
-            const Spacer(),
+    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      // Total nutrition card
+      Container(
+        padding: const EdgeInsets.all(20),
+        decoration: BoxDecoration(
+          gradient: const LinearGradient(colors: [AppColors.darkBg, AppColors.darkSurface]),
+          borderRadius: BorderRadius.circular(16),
+          boxShadow: [BoxShadow(color: Colors.black.withOpacity(0.15), blurRadius: 16, offset: const Offset(0, 6))],
+        ),
+        child: Column(children: [
+          Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
+            const Text('Meal Analysis', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 16)),
             Container(
-              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
-              decoration: BoxDecoration(
-                color: score >= 7
-                    ? AppColors.success.withOpacity(0.1)
-                    : AppColors.warning.withOpacity(0.1),
-                borderRadius: BorderRadius.circular(20),
-                border: Border.all(
-                    color: score >= 7
-                        ? AppColors.success
-                        : AppColors.warning),
-              ),
-              child: Text('$score / 10',
-                  style: TextStyle(
-                      color: score >= 7
-                          ? AppColors.success
-                          : AppColors.warning,
-                      fontWeight: FontWeight.bold,
-                      fontSize: 16)),
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+              decoration: BoxDecoration(color: scoreColor.withOpacity(0.2), borderRadius: BorderRadius.circular(20), border: Border.all(color: scoreColor.withOpacity(0.5))),
+              child: Text('$score/10 health score', style: TextStyle(color: scoreColor, fontWeight: FontWeight.bold, fontSize: 12)),
             ),
-          ],
-        ),
-
-        const SizedBox(height: 12),
-
-        // Totals
-        Container(
-          padding: const EdgeInsets.all(16),
-          decoration: BoxDecoration(
-            gradient: AppColors.primaryGradient,
-            borderRadius: BorderRadius.circular(14),
-          ),
-          child: Row(
-            mainAxisAlignment: MainAxisAlignment.spaceAround,
-            children: [
-              _macroBox('Calories',
-                  '${total['calories'] ?? 0}', 'kcal', Colors.white),
-              _macroBox('Protein',
-                  '${total['protein'] ?? 0}g', 'protein', Colors.greenAccent),
-              _macroBox('Carbs',
-                  '${total['carbs'] ?? 0}g', 'carbs', Colors.amberAccent),
-              _macroBox('Fat',
-                  '${total['fat'] ?? 0}g', 'fat', Colors.orangeAccent),
-            ],
-          ),
-        ),
-
-        const SizedBox(height: 16),
-
-        // Food items
-        const Text('Detected Foods',
-            style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15)),
-        const SizedBox(height: 8),
-        ...foods.map((food) => Card(
-              margin: const EdgeInsets.only(bottom: 8),
-              shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(10)),
-              child: Padding(
-                padding: const EdgeInsets.all(12),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        Text(food['name'] ?? '',
-                            style: const TextStyle(
-                                fontWeight: FontWeight.bold)),
-                        Text(food['portion'] ?? '',
-                            style: const TextStyle(
-                                color: AppColors.textSecondary,
-                                fontSize: 12)),
-                      ],
-                    ),
-                    const SizedBox(height: 6),
-                    Row(
-                      children: [
-                        _microChip(
-                            '${food['calories']} cal', AppColors.primary),
-                        _microChip(
-                            '${food['protein']}g P', AppColors.success),
-                        _microChip(
-                            '${food['carbs']}g C', AppColors.warning),
-                        _microChip(
-                            '${food['fat']}g F', AppColors.accent),
-                      ],
-                    ),
-                  ],
-                ),
-              ),
-            )),
-
-        if (tip.isNotEmpty) ...[
-          const SizedBox(height: 12),
-          Container(
-            padding: const EdgeInsets.all(14),
-            decoration: BoxDecoration(
-              color: AppColors.info.withOpacity(0.08),
-              borderRadius: BorderRadius.circular(12),
-              border:
-                  Border.all(color: AppColors.info.withOpacity(0.3)),
-            ),
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                const Icon(Icons.tips_and_updates,
-                    color: AppColors.info, size: 20),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Text(tip,
-                      style: const TextStyle(
-                          color: AppColors.textPrimary,
-                          fontSize: 13,
-                          height: 1.4)),
-                ),
-              ],
-            ),
-          ),
-        ],
-      ],
-    );
-  }
-
-  Widget _macroBox(String label, String value, String unit, Color color) {
-    return Column(
-      children: [
-        Text(value,
-            style: TextStyle(
-                color: color,
-                fontWeight: FontWeight.bold,
-                fontSize: 18)),
-        Text(unit,
-            style: TextStyle(
-                color: color.withOpacity(0.7), fontSize: 10)),
-        Text(label,
-            style: const TextStyle(color: Colors.white70, fontSize: 10)),
-      ],
-    );
-  }
-
-  Widget _microChip(String label, Color color) {
-    return Container(
-      margin: const EdgeInsets.only(right: 6),
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-      decoration: BoxDecoration(
-        color: color.withOpacity(0.1),
-        borderRadius: BorderRadius.circular(20),
+          ]),
+          const SizedBox(height: 20),
+          Row(mainAxisAlignment: MainAxisAlignment.spaceAround, children: [
+            _macroCol('${total['calories'] ?? 0}', 'kcal', 'Calories', AppColors.gold),
+            _divider(),
+            _macroCol('${total['protein'] ?? 0}g', 'protein', 'Protein', AppColors.success),
+            _divider(),
+            _macroCol('${total['carbs'] ?? 0}g', 'carbs', 'Carbs', AppColors.info),
+            _divider(),
+            _macroCol('${total['fat'] ?? 0}g', 'fat', 'Fat', AppColors.accent),
+          ]),
+        ]),
       ),
-      child: Text(label,
-          style: TextStyle(color: color, fontSize: 11)),
-    );
+      const SizedBox(height: 16),
+
+      // Food items
+      const Text('Detected Foods', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15, color: AppColors.textPrimary)),
+      const SizedBox(height: 10),
+      ...foods.map((food) => Container(
+        margin: const EdgeInsets.only(bottom: 8),
+        padding: const EdgeInsets.all(14),
+        decoration: BoxDecoration(
+          color: AppColors.surface,
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(color: AppColors.cardBorder),
+          boxShadow: [BoxShadow(color: Colors.black.withOpacity(0.04), blurRadius: 6, offset: const Offset(0, 2))],
+        ),
+        child: Row(children: [
+          Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text(food['name'] ?? '', style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 14)),
+            const SizedBox(height: 2),
+            Text(food['portion'] ?? '', style: const TextStyle(color: AppColors.textSecondary, fontSize: 12)),
+          ])),
+          Wrap(spacing: 6, children: [
+            _chip('${food['calories']} cal', AppColors.primary),
+            _chip('${food['protein']}g P', AppColors.success),
+            _chip('${food['carbs']}g C', AppColors.warning),
+          ]),
+        ]),
+      )),
+
+      if (tip.isNotEmpty) ...[
+        const SizedBox(height: 12),
+        Container(
+          padding: const EdgeInsets.all(14),
+          decoration: BoxDecoration(
+            color: AppColors.gold.withOpacity(0.08),
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(color: AppColors.gold.withOpacity(0.3)),
+          ),
+          child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            const Text('💡', style: TextStyle(fontSize: 18)),
+            const SizedBox(width: 10),
+            Expanded(child: Text(tip, style: const TextStyle(color: AppColors.textPrimary, fontSize: 13, height: 1.5))),
+          ]),
+        ),
+      ],
+    ]);
   }
+
+  Widget _macroCol(String value, String unit, String label, Color color) => Column(children: [
+    Text(value, style: TextStyle(color: color, fontWeight: FontWeight.bold, fontSize: 20)),
+    Text(unit, style: TextStyle(color: color.withOpacity(0.7), fontSize: 10)),
+    const SizedBox(height: 2),
+    Text(label, style: const TextStyle(color: Colors.white54, fontSize: 10)),
+  ]);
+
+  Widget _divider() => Container(width: 1, height: 40, color: Colors.white12);
+
+  Widget _chip(String label, Color color) => Container(
+    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+    decoration: BoxDecoration(color: color.withOpacity(0.1), borderRadius: BorderRadius.circular(8)),
+    child: Text(label, style: TextStyle(color: color, fontSize: 11, fontWeight: FontWeight.w600)),
+  );
 }

@@ -22,34 +22,34 @@ class _WhatsAppRemindersScreenState extends State<WhatsAppRemindersScreen> {
 
   final List<Map<String, String>> _templates = [
     {
-      'title': '🌅 Morning Shake Reminder',
+      'title': '🌅 Morning Wellness Reminder',
       'msg':
-          'Good morning! 🌿 Time for your Herbalife shake. Have it within 30 minutes of waking up. Your body needs it! 💪 — Vinod Coach (AAVEG)',
+          'Good morning! 🌿 Start your day right — drink a glass of water, do 5 minutes of stretching, and log your weight in the AAVEG app. Your body will thank you! 💪 — Coach (AAVEG)',
     },
     {
       'title': '📍 Missed Attendance',
       'msg':
-          'Hi! We missed you at the club today 😊 Your streak is at risk. Come tomorrow — even 30 minutes makes a difference. See you! — Vinod Coach',
+          'Hi! We missed you at the club today 😊 Your streak is at risk. Come tomorrow — even 30 minutes makes a difference. See you! — Coach (AAVEG)',
     },
     {
       'title': '⚖️ Log Your Weight',
       'msg':
-          'Reminder: Please log your weight today in the AAVEG app. Tracking daily = faster results. Numbers don\'t lie! 📊 — Vinod Coach',
+          'Reminder: Please log your weight today in the AAVEG app. Tracking daily = faster results. Numbers don\'t lie! 📊 — Coach (AAVEG)',
     },
     {
       'title': '📅 Weekly Check-in',
       'msg':
-          'Weekly check-in time! 🎯 How are you feeling this week? Any changes in energy, sleep, or hunger? Reply here — I\'m listening. — Vinod Coach',
+          'Weekly check-in time! 🎯 How are you feeling this week? Any changes in energy, sleep, or hunger? Reply here — I\'m listening. — Coach (AAVEG)',
     },
     {
       'title': '🔥 Motivation Boost',
       'msg':
-          'Remember WHY you started 💚 Every shake, every session, every log is a step closer to your goal. You\'re doing great — keep going! — Vinod Coach (AAVEG)',
+          'Remember WHY you started 💚 Every healthy meal, every workout, every log is a step closer to your goal. You\'re doing great — keep going! — Coach (AAVEG)',
     },
     {
-      'title': '🛡️ Trust Message (Anti-Scam)',
+      'title': '🥗 Food Log Reminder',
       'msg':
-          'Herbalife is NOT a pyramid scheme 🚫 I am a certified Wellness Coach + Yoga Instructor with FSSAI food license. My members have lost real weight — I have the data to prove it. Want to see? — Vinod',
+          'Don\'t forget to log what you ate today in the AAVEG app! Your monthly calorie trend helps us track real progress. Open the app → Daily Log → Food tab. 📱 — Coach (AAVEG)',
     },
   ];
 
