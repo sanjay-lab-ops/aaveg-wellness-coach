@@ -47,3 +47,10 @@ app.*.map.json
 # Keystore files
 *.jks
 *.keystore
+
+# Java heap dumps (can be very large)
+*.hprof
+android/java_pid*.hprof
+
+# Android Gradle build files
+android/.gradle/
